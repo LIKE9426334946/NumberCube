@@ -4,9 +4,11 @@ import { useEffect, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import Link from "next/link";
 import {
+  appendJsonArrays,
   arrangeArrayPositions,
   Brand,
   createArrayItem,
+  createJsonArrayFromText,
   defaultRotation,
   formatIndexLabel,
   formatShape,
@@ -17,9 +19,10 @@ import {
   getHighlightedProduct,
   getHighlightedSelection,
   InteractionModeSwitch,
+  maxArrays,
   normalizeCubeState,
   parseIndexPrefix,
-  parseJsonArrayData,
+  parseJsonArrayText,
   parseShapeInput,
   parseSliceExpression,
   SceneBadge,
@@ -27,7 +30,7 @@ import {
   SymbolicSumResult,
   useCubeState,
 } from "../cube";
-import type { ArrayItem } from "../cube";
+import type { ArrayItem, ParsedJsonArray } from "../cube";
 
 type SavedScene = {
   id: string;
@@ -39,14 +42,17 @@ type SavedScene = {
   updatedAt: number;
 };
 
-const maxArrays = 8;
-
 export default function ControlPage() {
   const [state, setState] = useCubeState();
   const activeArray = getActiveArray(state);
   const [shapeInput, setShapeInput] = useState(activeArray.shape.join(","));
   const [error, setError] = useState("");
   const [jsonStatus, setJsonStatus] = useState("");
+  const [jsonInputOpen, setJsonInputOpen] = useState(false);
+  const [jsonText, setJsonText] = useState("");
+  const [jsonName, setJsonName] = useState("");
+  const [jsonTextError, setJsonTextError] = useState("");
+  const [jsonImporting, setJsonImporting] = useState(false);
   const [indexPrefixInput, setIndexPrefixInput] = useState(activeArray.indexPrefix);
   const [indexPrefixError, setIndexPrefixError] = useState("");
   const [sliceInput, setSliceInput] = useState(activeArray.sliceExpression);
@@ -174,74 +180,74 @@ export default function ControlPage() {
   };
 
   const importJson = async (event: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? []);
+    const input = event.currentTarget;
+    const files = Array.from(input.files ?? []);
     if (files.length === 0) return;
 
+    setJsonImporting(true);
+    setJsonStatus("");
     try {
-      const results = await Promise.all(files.map(async (file) => {
+      type FileResult = { file: File; parsed: ParsedJsonArray } | { file: File; error: string };
+      const results = await Promise.all(files.map(async (file): Promise<FileResult> => {
         if (file.size > 1_000_000) return { file, error: "文件超过 1 MB" };
         try {
-          const parsed = parseJsonArrayData(JSON.parse(await file.text()));
+          const parsed = parseJsonArrayText(await file.text());
           return "error" in parsed ? { file, error: parsed.error } : { file, parsed };
         } catch {
-          return { file, error: "不是有效的 JSON" };
+          return { file, error: "文件读取失败" };
         }
       }));
 
       const valid = results.filter((result) => "parsed" in result);
       const invalid = results.filter((result) => "error" in result);
-      const currentIsPlaceholder = state.arrays.length === 1
-        && !state.arrays[0].symbolicProduct
-        && state.arrays[0].values === null
-        && state.arrays[0].sourceName === null;
-      const baseCount = currentIsPlaceholder ? 0 : state.arrays.length;
-      const available = Math.max(0, maxArrays - baseCount);
-      const accepted = valid.slice(0, available);
-
-      if (accepted.length === 0) {
-        const firstError = invalid[0];
-        setJsonStatus(firstError && "error" in firstError
-          ? `${firstError.file.name}：${firstError.error}`
-          : `场景最多支持 ${maxArrays} 个数组。`);
-        return;
-      }
-
-      const stamp = Date.now().toString(36);
-      const additions = accepted.map((result, index) => {
-        if (!("parsed" in result)) throw new Error("Unexpected JSON result");
+      const additions = valid.map((result, index) => {
         return createArrayItem(result.parsed.shape, Date.now() + index, {
-          id: `json-${stamp}-${index + 1}`,
           values: result.parsed.values,
           sourceName: result.file.name,
         });
       });
+      const imported = appendJsonArrays(state, additions);
+      if (!imported.added.length) {
+        setJsonStatus(invalid[0]
+          ? `${invalid[0].file.name}：${invalid[0].error}`
+          : `场景最多支持 ${maxArrays} 个数组。`);
+        return;
+      }
 
-      setState((current) => {
-        const replacePlaceholder = current.arrays.length === 1
-          && !current.arrays[0].symbolicProduct
-          && current.arrays[0].values === null
-          && current.arrays[0].sourceName === null;
-        const combined = [...(replacePlaceholder ? [] : current.arrays), ...additions].slice(0, maxArrays);
-        const arranged = arrangeArrayPositions(combined);
-        return {
-          ...current,
-          arrays: arranged,
-          activeArrayId: additions[additions.length - 1].id,
-          zoom: Math.min(...arranged.map((item) => getFitZoom(item.shape))),
-        };
-      });
-
-      const skippedForLimit = Math.max(0, valid.length - accepted.length);
-      const messages = [`已添加 ${accepted.length} 个 JSON 数组`];
+      setState((current) => appendJsonArrays(current, additions).state);
+      const messages = [`已添加 ${imported.added.length} 个 JSON 数组`];
       if (invalid.length > 0) messages.push(`${invalid.length} 个文件读取失败`);
-      if (skippedForLimit > 0) messages.push(`${skippedForLimit} 个文件因数量上限未添加`);
+      if (imported.skipped > 0) messages.push(`${imported.skipped} 个文件因数量上限未添加`);
       setJsonStatus(messages.join(" · "));
-      setShapeInput(additions[additions.length - 1].shape.join(","));
       setError("");
       setSliceError("");
     } finally {
-      event.target.value = "";
+      input.value = "";
+      setJsonImporting(false);
     }
+  };
+
+  const importJsonText = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (jsonImporting) return;
+    setJsonStatus("");
+    const item = createJsonArrayFromText(jsonText, jsonName);
+    if ("error" in item) {
+      setJsonTextError(item.error);
+      return;
+    }
+    const imported = appendJsonArrays(state, [item]);
+    if (!imported.added.length) {
+      setJsonTextError(`场景最多支持 ${maxArrays} 个数组，请先删除一个数组再添加。`);
+      return;
+    }
+    setState((current) => appendJsonArrays(current, [item]).state);
+    setJsonStatus(`已添加「${item.sourceName}」 · shape = ${formatShape(item.shape)} · ${item.values!.length} 个单元`);
+    setJsonText("");
+    setJsonName("");
+    setJsonTextError("");
+    setError("");
+    setSliceError("");
   };
 
   const removeArray = (id: string) => {
@@ -652,18 +658,64 @@ export default function ControlPage() {
           <section className="json-import-panel" aria-labelledby="json-import-title">
             <div className="json-import-copy">
               <p id="json-import-title">JSON 数据</p>
-              <span>可一次选择多个文件，也可以随后继续添加；每个文件会成为独立数组。</span>
+              <span>可添加多个文件，或直接输入 JSON；每次导入都会成为独立数组。</span>
             </div>
-            <label className="json-file-button">
-              <span>添加 JSON</span>
-              <input
-                type="file"
-                accept=".json,application/json"
-                multiple
-                onChange={importJson}
-                aria-label="添加一个或多个 JSON 文件"
-              />
-            </label>
+            <div className="json-import-actions">
+              <label className="json-file-button">
+                <span>{jsonImporting ? "读取中…" : "添加 JSON"}</span>
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  multiple
+                  disabled={jsonImporting}
+                  onChange={importJson}
+                  aria-label="添加一个或多个 JSON 文件"
+                />
+              </label>
+              <button
+                type="button"
+                className="json-file-button"
+                aria-expanded={jsonInputOpen}
+                aria-controls="json-text-form"
+                onClick={() => setJsonInputOpen((open) => !open)}
+              >
+                {jsonInputOpen ? "收起输入" : "直接输入 JSON"}
+              </button>
+            </div>
+            {jsonInputOpen && (
+              <form id="json-text-form" className="json-text-form" onSubmit={importJsonText}>
+                <label htmlFor="json-array-name">数组名称（可选）</label>
+                <input
+                  id="json-array-name"
+                  value={jsonName}
+                  maxLength={120}
+                  onChange={(event) => setJsonName(event.target.value)}
+                  placeholder="例如：输入数据、conv1；留空为“输入数组”"
+                  autoComplete="off"
+                />
+                <label htmlFor="json-array-text">JSON 数组内容</label>
+                <textarea
+                  id="json-array-text"
+                  value={jsonText}
+                  onChange={(event) => {
+                    setJsonText(event.target.value);
+                    setJsonTextError("");
+                  }}
+                  rows={7}
+                  placeholder={'[\n  [0, 1, 2],\n  [3, 4, 5]\n]'}
+                  spellCheck={false}
+                  autoCapitalize="off"
+                  autoComplete="off"
+                  aria-invalid={!!jsonTextError}
+                  aria-describedby="json-text-help json-text-error"
+                />
+                <p id="json-text-help">
+                  直接粘贴数组，例如 [1, 2, 3]。支持 1—4 维规则数字数组，每维 1—6、每个数组最多 216 个单元，数据不超过 1 MB。
+                </p>
+                <p id="json-text-error" className="json-status is-error" role="alert">{jsonTextError}</p>
+                <button type="submit" className="json-file-button" disabled={jsonImporting}>添加为新数组</button>
+              </form>
+            )}
             {jsonStatus && (
               <p
                 className={jsonStatus.startsWith("已添加") ? "json-status" : "json-status is-error"}

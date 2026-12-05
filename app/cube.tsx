@@ -61,6 +61,7 @@ const channelName = "numbercube-control";
 const defaultArrayId = "array-1";
 
 export const defaultRotation: Rotation = { x: -24, y: -38 };
+export const maxArrays = 8;
 
 export function createArrayItem(
   shape: number[],
@@ -315,6 +316,48 @@ function normalizeSymbolicProduct(value: unknown, resultShape?: number[]): Symbo
 
 export type ParsedJsonArray = { shape: number[]; values: number[] };
 
+export function parseJsonArrayText(input: string): ParsedJsonArray | { error: string } {
+  if (!input.trim()) return { error: "请先输入或粘贴 JSON 数组。" };
+  if (new TextEncoder().encode(input).byteLength > 1_000_000) {
+    return { error: "JSON 数据不能超过 1 MB。" };
+  }
+  try {
+    return parseJsonArrayData(JSON.parse(input.trim()));
+  } catch {
+    return { error: "不是有效的 JSON，请检查括号、逗号和数字格式。" };
+  }
+}
+
+export function createJsonArrayFromText(input: string, name: string): ArrayItem | { error: string } {
+  const parsed = parseJsonArrayText(input);
+  if ("error" in parsed) return parsed;
+  return createArrayItem(parsed.shape, Date.now(), {
+    values: parsed.values,
+    sourceName: name.trim().slice(0, 120) || "输入数组",
+  });
+}
+
+export function appendJsonArrays(state: CubeState, additions: ArrayItem[]) {
+  const replacePlaceholder = state.arrays.length === 1
+    && !state.arrays[0].symbolicProduct
+    && state.arrays[0].values === null
+    && state.arrays[0].sourceName === null;
+  const base = replacePlaceholder ? [] : state.arrays;
+  const accepted = additions.slice(0, Math.max(0, maxArrays - base.length));
+  if (!accepted.length) return { state, added: [], skipped: additions.length };
+  const arrays = arrangeArrayPositions([...base, ...accepted]);
+  return {
+    state: {
+      ...state,
+      arrays,
+      activeArrayId: accepted[accepted.length - 1].id,
+      zoom: Math.min(...arrays.map((item) => getFitZoom(item.shape))),
+    },
+    added: accepted,
+    skipped: additions.length - accepted.length,
+  };
+}
+
 export function parseJsonArrayData(value: unknown): ParsedJsonArray | { error: string } {
   if (!Array.isArray(value)) return { error: "JSON 顶层必须是一个数组。" };
 
@@ -458,7 +501,7 @@ export function normalizeCubeState(value: unknown): CubeState {
   const usedIds = new Set<string>();
   let arrays = Array.isArray(stored.arrays)
     ? stored.arrays
-        .slice(0, 8)
+        .slice(0, maxArrays)
         .map((item, index) => normalizeArrayItem(item, index, usedIds))
         .filter((item): item is ArrayItem => item !== null)
     : [];

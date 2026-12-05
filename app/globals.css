@@ -676,13 +676,13 @@ h1 {
 .json-import-copy p {
   margin: 0 0 5px;
   color: #aebbd1;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
 }
 
 .json-import-copy span {
-  color: #657590;
-  font-size: 9px;
+  color: #94a3bf;
+  font-size: 14px;
   line-height: 1.6;
 }
 
@@ -697,7 +697,7 @@ h1 {
   color: #cbd7ff;
   background: rgba(91, 120, 218, 0.14);
   cursor: pointer;
-  font-size: 10px;
+  font-size: 14px;
   font-weight: 700;
   transition: 160ms ease;
 }
@@ -707,6 +707,65 @@ h1 {
   color: #fff;
   background: rgba(91, 120, 218, 0.24);
 }
+
+.json-import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.json-file-button:focus-visible,
+.json-file-button:focus-within {
+  outline: 2px solid #67cfe7;
+  outline-offset: 3px;
+}
+
+.json-file-button:disabled,
+.json-file-button:has(input:disabled) {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.json-text-form {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 16px;
+  margin-top: 4px;
+  border-top: 1px solid rgba(131, 157, 207, 0.17);
+}
+
+.json-text-form label { color: #b4c1d9; font-size: 14px; font-weight: 600; }
+
+.json-text-form input,
+.json-text-form textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #34425d;
+  border-radius: 9px;
+  padding: 11px 12px;
+  background: rgba(6, 12, 25, 0.65);
+  color: #e0e9fc;
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+.json-text-form textarea {
+  resize: vertical;
+  min-height: 170px;
+  font-family: var(--font-geist-mono), monospace;
+}
+
+.json-text-form input::placeholder,
+.json-text-form textarea::placeholder { color: #7d8ca7; }
+.json-text-form input:focus,
+.json-text-form textarea:focus { outline: 2px solid #67cfe7; outline-offset: 1px; }
+.json-text-form textarea[aria-invalid="true"] { border-color: #ff8c9f; }
+.json-text-form > p { margin: 0; font-size: 14px; line-height: 1.7; color: #94a3bf; }
+.json-text-form > p.is-error { color: #ff8c9f; }
+.json-text-form > p:empty { display: none; }
+.json-text-form > button { justify-self: start; min-height: 42px; }
 
 .json-file-button input {
   position: absolute;
@@ -722,7 +781,7 @@ h1 {
   grid-column: 1 / -1;
   margin: 0;
   color: #67cfe7;
-  font: 500 9px/1.5 var(--font-geist-mono), monospace;
+  font: 500 14px/1.5 var(--font-geist-mono), monospace;
   overflow-wrap: anywhere;
 }
 
@@ -1411,6 +1470,7 @@ footer {
   .expression-row button { width: 100%; }
   .json-import-panel { grid-template-columns: 1fr; }
   .json-file-button { width: 100%; }
+  .json-import-actions { flex-direction: column; }
   .scene-save-form > div { flex-direction: column; }
   .scene-save-form button { width: 100%; }
   .saved-scene-item { grid-template-columns: 1fr; }
